@@ -64,6 +64,27 @@ xhs feed --num 10       # 指定加载条数
 xhs feed --json         # JSON 输出
 ```
 
+### 发布笔记
+
+```bash
+# 发布图文笔记（会打开可见浏览器，自动填写并发布）
+xhs publish ./photo.jpg -t "笔记标题" -d "笔记正文内容"
+
+# 多张图片
+xhs publish img1.jpg img2.jpg img3.jpg -t "我的旅行" -d "记录美好瞬间"
+
+# 传入目录（自动扫描目录下所有图片）
+xhs publish ./photos/ -t "相册" -d "今日随拍"
+
+# 预览模式（不实际发布）
+xhs publish ./photo.jpg -t "测试" -d "仅预览" --dry-run
+
+# 跳过确认
+xhs publish ./photo.jpg -t "标题" -d "正文" -y
+```
+
+> 发布笔记使用可见浏览器模式（非 headless），自动化创作者中心的发布流程。你可以看到浏览器中的操作过程，必要时手动干预。
+
 ### 搜索笔记
 
 ```bash

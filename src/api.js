@@ -515,6 +515,253 @@ class XiaohongshuClient {
     };
   }
 
+  // ── 发布笔记 ──
+  // 通过 Puppeteer 打开可见的 Chrome 浏览器，自动化创作者中心发布页面。
+  // 使用非 headless 模式：
+  //   - 创作者中心 SPA 在 headless 模式下渲染不稳定
+  //   - 发布是敏感操作，用户可以直接看到浏览器中的表单，必要时手动干预
+  //
+  // opts:
+  //   title       - 笔记标题（必填）
+  //   desc        - 笔记正文（必填）
+  //   images      - 图片绝对路径数组（至少 1 张）
+  //   onProgress  - 进度回调  (msg) => void
+  async publishNote({ title, desc, images, onProgress = () => {} } = {}) {
+    if (!title) throw new Error('缺少笔记标题');
+    if (!desc) throw new Error('缺少笔记正文');
+    if (!images || !images.length) throw new Error('至少需要 1 张图片');
+
+    for (const img of images) {
+      if (!fs.existsSync(img)) throw new Error(`图片不存在: ${img}`);
+    }
+
+    // 发布专用：启动可见浏览器（非 headless），独立于 _ensureBrowser 的 headless 实例
+    const puppeteer = loadPuppeteer();
+    const chromePath = process.env.CHROME_PATH || findLocalChrome();
+    if (!chromePath) throw new Error('未找到本地 Chrome');
+
+    const publishProfileDir = path.join(PROFILE_DIR, '..', 'chrome-publish');
+    fs.mkdirSync(publishProfileDir, { recursive: true, mode: 0o700 });
+
+    onProgress('启动浏览器（可见模式）...');
+    const browser = await puppeteer.launch({
+      executablePath: chromePath,
+      headless: false,
+      userDataDir: publishProfileDir,
+      defaultViewport: null,
+      args: [
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-blink-features=AutomationControlled',
+        '--window-size=1280,900',
+      ],
+      ignoreDefaultArgs: ['--enable-automation'],
+    });
+
+    try {
+      const page = (await browser.pages())[0] || await browser.newPage();
+
+      // 注入 cookie
+      const cookies = parseCookiesToPuppeteer(this.cookie);
+      if (cookies.length) await page.setCookie(...cookies);
+
+      // ── 导航到创作者发布页 ──
+      onProgress('打开创作者发布页...');
+      await page.goto('https://creator.xiaohongshu.com/publish/publish?source=web', {
+        waitUntil: 'domcontentloaded',
+        timeout: 60000,
+      }).catch(() => {});
+
+      // 等待 SPA 渲染（最多 30 秒，检测上传区域出现）
+      onProgress('等待发布页渲染...');
+      let fileInput = null;
+      for (let i = 0; i < 30; i++) {
+        fileInput = await page.$('input[type="file"]');
+        if (fileInput) break;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+
+      // 检查是否被重定向到登录页
+      const curUrl = page.url();
+      if (curUrl.includes('/login') || curUrl.includes('/passport')) {
+        throw new Error('创作者中心需要登录，Cookie 可能已过期。请重新执行 xhs login');
+      }
+
+      if (!fileInput) {
+        throw new Error('未找到图片上传入口。请确认创作者中心页面已正常加载。');
+      }
+
+      // ── 1. 上传图片 ──
+      onProgress(`上传 ${images.length} 张图片...`);
+      await fileInput.uploadFile(...images);
+
+      // 等待图片上传完成（缩略图出现或上传指示器消失）
+      onProgress('等待图片上传完成...');
+      for (let i = 0; i < 120; i++) {
+        const done = await page.evaluate((count) => {
+          const thumbs = document.querySelectorAll(
+            '[class*="coverImg"], [class*="thumbnail"], [class*="preview"] img, [class*="upload-item"] img',
+          );
+          const uploading = document.querySelectorAll('[class*="uploading"], [class*="progress"]');
+          return thumbs.length >= count && uploading.length === 0;
+        }, images.length).catch(() => false);
+        if (done) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      onProgress('图片上传完成');
+
+      // ── 2. 填写标题 ──
+      onProgress('填写标题...');
+      // 先尝试通过 page.evaluate 注入内容
+      const titleDone = await page.evaluate((t) => {
+        const selectors = [
+          'input[placeholder*="标题"]',
+          '#composerTitleInput',
+          '[class*="title"] input',
+          '[class*="title"] [contenteditable]',
+          '[placeholder*="标题"]',
+        ];
+        for (const sel of selectors) {
+          const el = document.querySelector(sel);
+          if (!el) continue;
+          if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+            const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const nativeSet = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+            if (nativeSet) nativeSet.call(el, t);
+            else el.value = t;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            return true;
+          }
+          if (el.isContentEditable) {
+            el.focus();
+            el.textContent = t;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            return true;
+          }
+        }
+        return false;
+      }, title);
+      // 兜底：用键盘输入
+      if (!titleDone) {
+        const el = await page.$('input[placeholder*="标题"], #composerTitleInput, [class*="title"] input');
+        if (el) { await el.click({ clickCount: 3 }); await el.type(title, { delay: 30 }); }
+      }
+
+      // ── 3. 填写正文 ──
+      onProgress('填写正文...');
+      const descDone = await page.evaluate((d) => {
+        const selectors = [
+          '#post-textarea',
+          '[class*="ql-editor"]',
+          '[contenteditable="true"]',
+          'textarea[placeholder*="正文"]',
+          '[class*="editor"] [contenteditable]',
+        ];
+        for (const sel of selectors) {
+          const el = document.querySelector(sel);
+          if (!el) continue;
+          if (el.isContentEditable) {
+            el.focus();
+            el.innerHTML = '';
+            for (const line of d.split('\n')) {
+              const p = document.createElement('p');
+              p.textContent = line || '\u200B';
+              el.appendChild(p);
+            }
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            return true;
+          }
+          if (el.tagName === 'TEXTAREA') {
+            const nativeSet = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+            if (nativeSet) nativeSet.call(el, d);
+            else el.value = d;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            return true;
+          }
+        }
+        return false;
+      }, desc);
+      if (!descDone) {
+        const el = await page.$('#post-textarea, [class*="ql-editor"], [contenteditable="true"]');
+        if (el) { await el.click(); await el.type(desc, { delay: 20 }); }
+      }
+
+      await new Promise((r) => setTimeout(r, 1000));
+
+      // ── 4. 点击发布按钮 ──
+      onProgress('点击发布...');
+      // 等待一下让表单状态更新（按钮可能从 disabled 变为 enabled）
+      await new Promise((r) => setTimeout(r, 2000));
+
+      const clicked = await page.evaluate(() => {
+        // 收集所有 button 和可点击元素
+        const candidates = [
+          ...document.querySelectorAll('button'),
+          ...document.querySelectorAll('[role="button"]'),
+          ...document.querySelectorAll('[class*="publish"] [class*="btn"]'),
+          ...document.querySelectorAll('[class*="submit"]'),
+        ];
+        for (const el of candidates) {
+          const text = (el.textContent || '').replace(/\s+/g, '').trim();
+          if (text.includes('发布') && !text.includes('定时') && !el.disabled) {
+            el.click();
+            return text;
+          }
+        }
+        // 记录所有按钮文本供调试
+        const allBtns = Array.from(document.querySelectorAll('button'))
+          .map(b => (b.textContent || '').replace(/\s+/g, '').trim())
+          .filter(Boolean);
+        return { notFound: true, buttons: allBtns };
+      });
+
+      if (clicked && clicked.notFound) {
+        const btnList = clicked.buttons.join(', ') || '(无按钮)';
+        throw new Error(`未找到发布按钮。页面上的按钮: [${btnList}]`);
+      }
+
+      // ── 5. 等待发布结果 ──
+      onProgress('等待发布完成（最多 60 秒）...');
+      let result = null;
+      for (let i = 0; i < 30; i++) {
+        if (!browser.isConnected()) break;
+        result = await page.evaluate(() => {
+          const url = window.location.href;
+          if (url.includes('/publish/success') || url.includes('/explore/')) {
+            return { success: true, noteId: url.match(/(?:explore|note)\/([a-f0-9]{24})/)?.[1] || '', url };
+          }
+          const text = document.body?.innerText || '';
+          if (text.includes('发布成功') || text.includes('已发布')) {
+            return { success: true, noteId: '', url };
+          }
+          // 检查错误 toast
+          for (const el of document.querySelectorAll('[class*="toast"], [class*="error"], [class*="message"]')) {
+            const t = el.textContent?.trim();
+            if (t && t.length > 2 && t.length < 100 && !t.includes('发布') && !t.includes('上传')) {
+              return { success: false, error: t };
+            }
+          }
+          return null;
+        }).catch(() => null);
+        if (result) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+
+      if (!result) {
+        const finalUrl = page.url();
+        if (finalUrl.includes('/publish/publish')) {
+          return { success: false, error: '发布超时：页面仍停留在编辑页，请在浏览器中手动确认', url: finalUrl };
+        }
+        return { success: true, noteId: '', url: finalUrl, _warning: '未检测到明确的成功/失败信号，请手动确认' };
+      }
+      if (!result.success) throw new Error(`发布失败: ${result.error}`);
+      return result;
+    } finally {
+      try { await browser.close(); } catch (_) {}
+    }
+  }
+
   async close() {
     if (this._browser) {
       try { await this._browser.close(); } catch (_) {}

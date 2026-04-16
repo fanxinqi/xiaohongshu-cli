@@ -105,6 +105,20 @@ function build() {
       return require('./commands/feed').run({ ...opts, profile: parent.profile });
     }));
 
+  // publish
+  program
+    .command('publish <images...>')
+    .description('发布图文笔记（图片路径，支持多张或目录）')
+    .option('-t, --title <text>', '笔记标题（必填）')
+    .option('-d, --desc <text>', '笔记正文（必填）')
+    .option('--description <text>', '同 --desc')
+    .option('-y, --yes', '跳过确认')
+    .option('-n, --dry-run', '仅预览，不实际发布')
+    .action(withErrorHandler((images, opts) => {
+      const parent = program.opts();
+      return require('./commands/publish').run(images, { ...opts, profile: parent.profile });
+    }));
+
   // config 子命令
   const cfgCmd = program.command('config').description('查看/修改本地配置');
   cfgCmd
