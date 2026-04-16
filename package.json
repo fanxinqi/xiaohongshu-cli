@@ -1,0 +1,50 @@
+{
+  "name": "xiaohongshu-cli",
+  "version": "0.1.0",
+  "description": "小红书（xiaohongshu.com）命令行工具：复用浏览器 Cookie 自动登录，浏览笔记、搜索、查看用户主页。",
+  "keywords": [
+    "xiaohongshu",
+    "小红书",
+    "cli",
+    "redbook",
+    "xhs"
+  ],
+  "license": "MIT",
+  "author": "fanxinqi",
+  "homepage": "https://github.com/fanxinqi/xiaohongshu-cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fanxinqi/xiaohongshu-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/fanxinqi/xiaohongshu-cli/issues"
+  },
+  "main": "src/index.js",
+  "bin": {
+    "xiaohongshu": "bin/xhs.js",
+    "xhs": "bin/xhs.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "scripts": {
+    "start": "node bin/xhs.js",
+    "test": "echo \"no tests yet\" && exit 0"
+  },
+  "dependencies": {
+    "axios": "^1.7.7",
+    "chalk": "^4.1.2",
+    "cli-table3": "^0.6.5",
+    "commander": "^12.1.0",
+    "prompts": "^2.4.2"
+  },
+  "optionalDependencies": {
+    "puppeteer-core": "^23.11.1"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.DS_Store
+.env
+*.tmp
+# 不提交配置（含 Cookie 等敏感信息）
+.xiaohongshu-cli/
