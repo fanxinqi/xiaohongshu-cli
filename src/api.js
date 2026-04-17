@@ -572,23 +572,30 @@ class XiaohongshuClient {
         timeout: 60000,
       }).catch(() => {});
 
-      // 等待 SPA 渲染（最多 30 秒，检测上传区域出现）
+      // 等待 SPA 渲染（最多 30 秒），处理可能的页面跳转
       onProgress('等待发布页渲染...');
       let fileInput = null;
       for (let i = 0; i < 30; i++) {
-        fileInput = await page.$('input[type="file"]');
+        // 检查是否被重定向到登录页
+        const curUrl = page.url();
+        if (curUrl.includes('/login') || curUrl.includes('/passport')) {
+          throw new Error('创作者中心需要登录，Cookie 可能已过期。请重新执行 xhs login');
+        }
+        try {
+          fileInput = await page.$('input[type="file"]');
+        } catch (_) {
+          // 页面正在导航中，execution context 被销毁，等一下重试
+        }
         if (fileInput) break;
         await new Promise((r) => setTimeout(r, 1000));
       }
 
-      // 检查是否被重定向到登录页
-      const curUrl = page.url();
-      if (curUrl.includes('/login') || curUrl.includes('/passport')) {
-        throw new Error('创作者中心需要登录，Cookie 可能已过期。请重新执行 xhs login');
-      }
-
       if (!fileInput) {
-        throw new Error('未找到图片上传入口。请确认创作者中心页面已正常加载。');
+        const finalUrl = page.url();
+        if (finalUrl.includes('/login') || finalUrl.includes('/passport')) {
+          throw new Error('创作者中心需要登录，Cookie 可能已过期。请重新执行 xhs login');
+        }
+        throw new Error(`未找到图片上传入口（当前页: ${finalUrl}）。请确认创作者中心页面已正常加载。`);
       }
 
       // ── 1. 上传图片 ──
