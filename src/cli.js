@@ -114,6 +114,7 @@ function build() {
     .option('--description <text>', '同 --desc')
     .option('-y, --yes', '跳过确认')
     .option('-n, --dry-run', '仅预览，不实际发布')
+    .option('--visible', '显示浏览器窗口（默认无头模式）')
     .action(withErrorHandler((images, opts) => {
       const parent = program.opts();
       return require('./commands/publish').run(images, { ...opts, profile: parent.profile });

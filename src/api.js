@@ -525,8 +525,9 @@ class XiaohongshuClient {
   //   title       - 笔记标题（必填）
   //   desc        - 笔记正文（必填）
   //   images      - 图片绝对路径数组（至少 1 张）
+  //   headless    - 是否无头模式（默认 true）
   //   onProgress  - 进度回调  (msg) => void
-  async publishNote({ title, desc, images, onProgress = () => {} } = {}) {
+  async publishNote({ title, desc, images, headless = true, onProgress = () => {} } = {}) {
     if (!title) throw new Error('缺少笔记标题');
     if (!desc) throw new Error('缺少笔记正文');
     if (!images || !images.length) throw new Error('至少需要 1 张图片');
@@ -543,12 +544,12 @@ class XiaohongshuClient {
     const publishProfileDir = path.join(PROFILE_DIR, '..', 'chrome-publish');
     fs.mkdirSync(publishProfileDir, { recursive: true, mode: 0o700 });
 
-    onProgress('启动浏览器（可见模式）...');
+    onProgress(headless ? '启动浏览器（无头模式）...' : '启动浏览器（可见模式）...');
     const browser = await puppeteer.launch({
       executablePath: chromePath,
-      headless: false,
+      headless: headless ? 'new' : false,
       userDataDir: publishProfileDir,
-      defaultViewport: null,
+      defaultViewport: headless ? { width: 1280, height: 900 } : null,
       args: [
         '--no-first-run',
         '--no-default-browser-check',

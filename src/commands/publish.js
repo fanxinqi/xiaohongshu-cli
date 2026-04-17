@@ -90,6 +90,7 @@ async function run(imageArgs, opts) {
       title,
       desc,
       images,
+      headless: !opts.visible,
       onProgress: (msg) => console.log(chalk.gray('  ' + msg)),
     });
 
