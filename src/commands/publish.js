@@ -41,6 +41,7 @@ async function run(imageArgs, opts) {
   const desc = opts.desc || opts.description || '';
 
   if (!title) throw new Error('缺少标题，请使用 --title "你的标题"');
+  if (title.length > 20) throw new Error(`标题过长（${title.length} 字），小红书限制最多 20 字`);
   if (!desc) throw new Error('缺少正文，请使用 --desc "你的正文内容"');
 
   // imageArgs 可能是单个路径或数组

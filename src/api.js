@@ -572,46 +572,80 @@ class XiaohongshuClient {
         timeout: 60000,
       }).catch(() => {});
 
-      // 等待 SPA 渲染（最多 30 秒），处理可能的页面跳转
+      // 等待 SPA 渲染
       onProgress('等待发布页渲染...');
-      let fileInput = null;
       for (let i = 0; i < 30; i++) {
-        // 检查是否被重定向到登录页
         const curUrl = page.url();
         if (curUrl.includes('/login') || curUrl.includes('/passport')) {
           throw new Error('创作者中心需要登录，Cookie 可能已过期。请重新执行 xhs login');
         }
+        const hasTab = await page.evaluate(() => {
+          return document.body?.innerText?.includes('上传图文') || document.body?.innerText?.includes('上传视频');
+        }).catch(() => false);
+        if (hasTab) break;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+
+      // ── 0. 切换到「上传图文」tab ──
+      // 发布页默认打开「上传视频」tab，需要先切到图文 tab
+      onProgress('切换到「上传图文」tab...');
+      const switched = await page.evaluate(() => {
+        // 查找 tab 文字为 "上传图文" 的元素并点击
+        const allEls = document.querySelectorAll('span, div, a, button, li');
+        for (const el of allEls) {
+          const text = el.textContent?.trim();
+          if (text === '上传图文') {
+            el.click();
+            return true;
+          }
+        }
+        return false;
+      });
+      if (!switched) {
+        throw new Error('未找到「上传图文」tab，页面结构可能已更新');
+      }
+      // 等待 tab 切换完成、图文上传区域出现
+      await new Promise((r) => setTimeout(r, 2000));
+
+      // 等待图文模式的 file input 出现
+      let fileInput = null;
+      for (let i = 0; i < 15; i++) {
         try {
           fileInput = await page.$('input[type="file"]');
-        } catch (_) {
-          // 页面正在导航中，execution context 被销毁，等一下重试
-        }
+        } catch (_) {}
         if (fileInput) break;
         await new Promise((r) => setTimeout(r, 1000));
       }
 
       if (!fileInput) {
-        const finalUrl = page.url();
-        if (finalUrl.includes('/login') || finalUrl.includes('/passport')) {
-          throw new Error('创作者中心需要登录，Cookie 可能已过期。请重新执行 xhs login');
-        }
-        throw new Error(`未找到图片上传入口（当前页: ${finalUrl}）。请确认创作者中心页面已正常加载。`);
+        throw new Error('切换到图文 tab 后未找到上传入口');
       }
 
       // ── 1. 上传图片 ──
       onProgress(`上传 ${images.length} 张图片...`);
       await fileInput.uploadFile(...images);
 
-      // 等待图片上传完成（缩略图出现或上传指示器消失）
+      // 等待图片上传完成：
+      // 图文模式上传后会出现编辑表单（标题输入框、正文编辑器等）
       onProgress('等待图片上传完成...');
       for (let i = 0; i < 120; i++) {
-        const done = await page.evaluate((count) => {
-          const thumbs = document.querySelectorAll(
-            '[class*="coverImg"], [class*="thumbnail"], [class*="preview"] img, [class*="upload-item"] img',
+        const done = await page.evaluate(() => {
+          // 标志 1：出现标题输入框或正文编辑器 → 已进入编辑模式
+          const hasEditor = !!(
+            document.querySelector('[contenteditable="true"]') ||
+            document.querySelector('input[placeholder*="标题"]') ||
+            document.querySelector('[class*="ql-editor"]') ||
+            document.querySelector('#post-textarea')
           );
-          const uploading = document.querySelectorAll('[class*="uploading"], [class*="progress"]');
-          return thumbs.length >= count && uploading.length === 0;
-        }, images.length).catch(() => false);
+          // 标志 2：出现图片缩略图
+          const hasThumb = !!(
+            document.querySelector('[class*="coverImg"]') ||
+            document.querySelector('[class*="thumbnail"]') ||
+            document.querySelector('[class*="upload-item"] img') ||
+            document.querySelector('img[class*="cover"]')
+          );
+          return hasEditor || hasThumb;
+        }).catch(() => false);
         if (done) break;
         await new Promise((r) => setTimeout(r, 500));
       }
