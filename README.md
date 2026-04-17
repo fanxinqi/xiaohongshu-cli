@@ -13,6 +13,7 @@
 - **搜索笔记**：按关键词搜索，支持排序和类型筛选
 - **查看笔记详情**：支持笔记 ID 或 URL，展示正文、互动数据、图片、标签
 - **查看用户主页**：支持用户 ID 或 URL，展示个人信息和笔记列表
+- **发布笔记**：自动化创作者中心，上传图片、填写标题正文、一键发布
 - **安全存储**：Cookie 配置文件权限设为 `0600`，仅当前用户可读
 
 ## 安装
@@ -141,58 +142,10 @@ xhs config use <name>   # 切换 profile
 xhs logout              # 清除当前 profile 的 Cookie
 ```
 
-## 技术架构
+## 文档
 
-```
-xiaohongshu-cli/
-├── bin/xhs.js              # CLI 入口
-├── src/
-│   ├── cli.js              # Commander.js 命令注册
-│   ├── config.js           # 配置文件管理（~/.xiaohongshu-cli/config.json）
-│   ├── api.js              # API 客户端（混合模式：浏览器签名 + Node.js 请求）
-│   ├── client.js           # 客户端工厂
-│   ├── chrome-cookie.js    # Chrome Cookie 读取与解密（macOS）
-│   ├── puppeteer-login.js  # Puppeteer 浏览器登录
-│   └── commands/           # 各命令实现
-│       ├── login.js
-│       ├── logout.js
-│       ├── whoami.js
-│       ├── search.js
-│       ├── note.js
-│       ├── user.js
-│       ├── feed.js
-│       └── configCmd.js
-├── package.json
-└── .gitignore
-```
-
-### 签名机制
-
-小红书 Web API 要求请求携带 `X-s` / `X-t` 签名头，由前端 JS 动态生成。本工具采用混合策略：
-
-1. **启动 headless Chrome**，导航到小红书首页加载签名函数 `window._webmsxyw`
-2. **GET 请求**：浏览器生成签名 → Node.js axios 发送（绕过 CORS）
-3. **页面数据**：直接导航到目标页面，从 `__INITIAL_STATE__` 或 DOM 提取数据
-
-## 配置文件
-
-配置存储在 `~/.xiaohongshu-cli/config.json`，权限 `0600`：
-
-```json
-{
-  "current": "default",
-  "profiles": {
-    "default": {
-      "cookie": "a1=...; web_session=...",
-      "user_id": "606678620000000001004508",
-      "nickname": "范先生",
-      "red_id": "2655431728",
-      "source": "chrome",
-      "updated_at": "2026-04-16T10:23:46.250Z"
-    }
-  }
-}
-```
+- **[完整使用文档](docs/usage.md)** — 所有命令的详细参数、示例、返回值结构、AI 集成指南
+- **[CLAUDE.md](CLAUDE.md)** — AI 协作指南（给 Claude / Copilot 等 AI 助手的项目上下文）
 
 ## 调试
 
